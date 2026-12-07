@@ -1,0 +1,700 @@
+{
+  "editors": [
+    {
+      "id": "vconn",
+      "ranges": [
+        {
+          "uom": "25",
+          "subset": "0,1,2,3",
+          "names": {
+            "0": "Not checked",
+            "1": "Connected",
+            "2": "Allow API Access needed",
+            "3": "Read failed"
+          }
+        }
+      ]
+    },
+    {
+      "id": "vcount",
+      "ranges": [
+        {
+          "uom": "56",
+          "min": 0,
+          "max": 99999,
+          "step": 1,
+          "prec": 0
+        }
+      ]
+    },
+    {
+      "id": "vnode",
+      "ranges": [
+        {
+          "uom": "25",
+          "subset": "0,1,2,3",
+          "names": {
+            "0": "None - clear the list",
+            "1": "System variables",
+            "2": "User variables",
+            "3": "Everything (long)"
+          }
+        }
+      ]
+    },
+    {
+      "id": "vsearch",
+      "ranges": [
+        {
+          "uom": "25",
+          "subset": "0,1,2,3",
+          "names": {
+            "0": "No search - show all",
+            "1": "Names - .name",
+            "2": "Addresses - .addr",
+            "3": "Raw values - .raw"
+          }
+        }
+      ]
+    },
+    {
+      "id": "vdetail",
+      "ranges": [
+        {
+          "uom": "25",
+          "subset": "0,1",
+          "names": {
+            "0": "Basic",
+            "1": "Plus raw values"
+          }
+        }
+      ]
+    },
+    {
+      "id": "vnote1",
+      "ranges": [
+        {
+          "uom": "25",
+          "subset": "0,1",
+          "names": {
+            "0": "-",
+            "1": "Add .raw at the end of a property variable to get its raw value"
+          }
+        }
+      ]
+    },
+    {
+      "id": "vnote2",
+      "ranges": [
+        {
+          "uom": "25",
+          "subset": "0,1",
+          "names": {
+            "0": "-",
+            "1": "Replace the node address with the number sign to indicate the node that ran the program."
+          }
+        }
+      ]
+    },
+    {
+      "id": "VRESULT",
+      "ranges": [
+        {
+          "uom": "25",
+          "subset": "0,1,2",
+          "names": {
+            "0": "-",
+            "1": "-",
+            "2": "-"
+          }
+        }
+      ]
+    },
+    {
+      "id": "VSRCH",
+      "ranges": [
+        {
+          "uom": "25",
+          "subset": "0,1,2",
+          "names": {
+            "0": "-",
+            "1": "-",
+            "2": "-"
+          }
+        }
+      ]
+    },
+    {
+      "id": "VPAGE",
+      "ranges": [
+        {
+          "uom": "25",
+          "subset": "0,1,2",
+          "names": {
+            "0": "-",
+            "1": "-",
+            "2": "-"
+          }
+        }
+      ]
+    },
+    {
+      "id": "VFILE",
+      "ranges": [
+        {
+          "uom": "25",
+          "subset": "0,1,2",
+          "names": {
+            "0": "-",
+            "1": "-",
+            "2": "-"
+          }
+        }
+      ]
+    },
+    {
+      "id": "VROW01",
+      "ranges": [
+        {
+          "uom": "25",
+          "subset": "0,1,2",
+          "names": {
+            "0": "-",
+            "1": "-",
+            "2": "-"
+          }
+        }
+      ]
+    },
+    {
+      "id": "VROW02",
+      "ranges": [
+        {
+          "uom": "25",
+          "subset": "0,1,2",
+          "names": {
+            "0": "-",
+            "1": "-",
+            "2": "-"
+          }
+        }
+      ]
+    },
+    {
+      "id": "VROW03",
+      "ranges": [
+        {
+          "uom": "25",
+          "subset": "0,1,2",
+          "names": {
+            "0": "-",
+            "1": "-",
+            "2": "-"
+          }
+        }
+      ]
+    },
+    {
+      "id": "VROW04",
+      "ranges": [
+        {
+          "uom": "25",
+          "subset": "0,1,2",
+          "names": {
+            "0": "-",
+            "1": "-",
+            "2": "-"
+          }
+        }
+      ]
+    },
+    {
+      "id": "VROW05",
+      "ranges": [
+        {
+          "uom": "25",
+          "subset": "0,1,2",
+          "names": {
+            "0": "-",
+            "1": "-",
+            "2": "-"
+          }
+        }
+      ]
+    },
+    {
+      "id": "VROW06",
+      "ranges": [
+        {
+          "uom": "25",
+          "subset": "0,1,2",
+          "names": {
+            "0": "-",
+            "1": "-",
+            "2": "-"
+          }
+        }
+      ]
+    },
+    {
+      "id": "VROW07",
+      "ranges": [
+        {
+          "uom": "25",
+          "subset": "0,1,2",
+          "names": {
+            "0": "-",
+            "1": "-",
+            "2": "-"
+          }
+        }
+      ]
+    },
+    {
+      "id": "VROW08",
+      "ranges": [
+        {
+          "uom": "25",
+          "subset": "0,1,2",
+          "names": {
+            "0": "-",
+            "1": "-",
+            "2": "-"
+          }
+        }
+      ]
+    },
+    {
+      "id": "VROW09",
+      "ranges": [
+        {
+          "uom": "25",
+          "subset": "0,1,2",
+          "names": {
+            "0": "-",
+            "1": "-",
+            "2": "-"
+          }
+        }
+      ]
+    },
+    {
+      "id": "VROW10",
+      "ranges": [
+        {
+          "uom": "25",
+          "subset": "0,1,2",
+          "names": {
+            "0": "-",
+            "1": "-",
+            "2": "-"
+          }
+        }
+      ]
+    },
+    {
+      "id": "VROW11",
+      "ranges": [
+        {
+          "uom": "25",
+          "subset": "0,1,2",
+          "names": {
+            "0": "-",
+            "1": "-",
+            "2": "-"
+          }
+        }
+      ]
+    },
+    {
+      "id": "VROW12",
+      "ranges": [
+        {
+          "uom": "25",
+          "subset": "0,1,2",
+          "names": {
+            "0": "-",
+            "1": "-",
+            "2": "-"
+          }
+        }
+      ]
+    },
+    {
+      "id": "VROW13",
+      "ranges": [
+        {
+          "uom": "25",
+          "subset": "0,1,2",
+          "names": {
+            "0": "-",
+            "1": "-",
+            "2": "-"
+          }
+        }
+      ]
+    },
+    {
+      "id": "VROW14",
+      "ranges": [
+        {
+          "uom": "25",
+          "subset": "0,1,2",
+          "names": {
+            "0": "-",
+            "1": "-",
+            "2": "-"
+          }
+        }
+      ]
+    },
+    {
+      "id": "VROW15",
+      "ranges": [
+        {
+          "uom": "25",
+          "subset": "0,1,2",
+          "names": {
+            "0": "-",
+            "1": "-",
+            "2": "-"
+          }
+        }
+      ]
+    },
+    {
+      "id": "VROW16",
+      "ranges": [
+        {
+          "uom": "25",
+          "subset": "0,1,2",
+          "names": {
+            "0": "-",
+            "1": "-",
+            "2": "-"
+          }
+        }
+      ]
+    },
+    {
+      "id": "VROW17",
+      "ranges": [
+        {
+          "uom": "25",
+          "subset": "0,1,2",
+          "names": {
+            "0": "-",
+            "1": "-",
+            "2": "-"
+          }
+        }
+      ]
+    },
+    {
+      "id": "VROW18",
+      "ranges": [
+        {
+          "uom": "25",
+          "subset": "0,1,2",
+          "names": {
+            "0": "-",
+            "1": "-",
+            "2": "-"
+          }
+        }
+      ]
+    },
+    {
+      "id": "VROW19",
+      "ranges": [
+        {
+          "uom": "25",
+          "subset": "0,1,2",
+          "names": {
+            "0": "-",
+            "1": "-",
+            "2": "-"
+          }
+        }
+      ]
+    },
+    {
+      "id": "VROW20",
+      "ranges": [
+        {
+          "uom": "25",
+          "subset": "0,1,2",
+          "names": {
+            "0": "-",
+            "1": "-",
+            "2": "-"
+          }
+        }
+      ]
+    },
+    {
+      "id": "ED_CONTROLLER_ST",
+      "ranges": [
+        {
+          "subset": "0,1",
+          "uom": "25",
+          "names": {
+            "0": "Not Connected",
+            "1": "Connected"
+          }
+        }
+      ]
+    }
+  ],
+  "nodedefs": [
+    {
+      "id": "controller",
+      "name": "Node Variable",
+      "properties": [
+        {
+          "id": "ST",
+          "name": "Status",
+          "editor": "ED_CONTROLLER_ST"
+        }
+      ],
+      "cmds": {
+        "sends": [],
+        "accepts": []
+      },
+      "links": {
+        "ctl": [],
+        "rsp": []
+      }
+    },
+    {
+      "id": "varview",
+      "name": "Variable Viewer",
+      "properties": [
+        {
+          "id": "NOTE1",
+          "name": "Note",
+          "editor": "vnote1"
+        },
+        {
+          "id": "NOTE2",
+          "name": "Note",
+          "editor": "vnote2"
+        },
+        {
+          "id": "ST",
+          "name": "Nodes Matched",
+          "editor": "vcount"
+        },
+        {
+          "id": "SELECTION",
+          "name": "Selection",
+          "editor": "VRESULT"
+        },
+        {
+          "id": "SEARCH",
+          "name": "Search",
+          "editor": "VSRCH"
+        },
+        {
+          "id": "VAR_COUNT",
+          "name": "Variables Found",
+          "editor": "vcount"
+        },
+        {
+          "id": "PAGE_OF",
+          "name": "Page",
+          "editor": "VPAGE"
+        },
+        {
+          "id": "DETAIL",
+          "name": "Detail Level",
+          "editor": "vdetail"
+        },
+        {
+          "id": "CONN",
+          "name": "Connection",
+          "editor": "vconn"
+        },
+        {
+          "id": "LAST_EXPORT",
+          "name": "Last Export",
+          "editor": "VFILE"
+        },
+        {
+          "id": "R01",
+          "name": "Description",
+          "editor": "VROW01"
+        },
+        {
+          "id": "R02",
+          "name": "Variable",
+          "editor": "VROW02"
+        },
+        {
+          "id": "R03",
+          "name": "Description",
+          "editor": "VROW03"
+        },
+        {
+          "id": "R04",
+          "name": "Variable",
+          "editor": "VROW04"
+        },
+        {
+          "id": "R05",
+          "name": "Description",
+          "editor": "VROW05"
+        },
+        {
+          "id": "R06",
+          "name": "Variable",
+          "editor": "VROW06"
+        },
+        {
+          "id": "R07",
+          "name": "Description",
+          "editor": "VROW07"
+        },
+        {
+          "id": "R08",
+          "name": "Variable",
+          "editor": "VROW08"
+        },
+        {
+          "id": "R09",
+          "name": "Description",
+          "editor": "VROW09"
+        },
+        {
+          "id": "R10",
+          "name": "Variable",
+          "editor": "VROW10"
+        },
+        {
+          "id": "R11",
+          "name": "Description",
+          "editor": "VROW11"
+        },
+        {
+          "id": "R12",
+          "name": "Variable",
+          "editor": "VROW12"
+        },
+        {
+          "id": "R13",
+          "name": "Description",
+          "editor": "VROW13"
+        },
+        {
+          "id": "R14",
+          "name": "Variable",
+          "editor": "VROW14"
+        },
+        {
+          "id": "R15",
+          "name": "Description",
+          "editor": "VROW15"
+        },
+        {
+          "id": "R16",
+          "name": "Variable",
+          "editor": "VROW16"
+        },
+        {
+          "id": "R17",
+          "name": "Description",
+          "editor": "VROW17"
+        },
+        {
+          "id": "R18",
+          "name": "Variable",
+          "editor": "VROW18"
+        },
+        {
+          "id": "R19",
+          "name": "Description",
+          "editor": "VROW19"
+        },
+        {
+          "id": "R20",
+          "name": "Variable",
+          "editor": "VROW20"
+        }
+      ],
+      "cmds": {
+        "sends": [],
+        "accepts": [
+          {
+            "id": "NODE",
+            "name": "Node",
+            "native": "false",
+            "parameters": [
+              {
+                "id": "",
+                "name": "Node",
+                "editor": "vnode",
+                "optional": false
+              }
+            ]
+          },
+          {
+            "id": "SEARCH",
+            "name": "Search",
+            "native": "false",
+            "parameters": [
+              {
+                "id": "",
+                "name": "Search",
+                "editor": "vsearch",
+                "optional": false
+              }
+            ]
+          },
+          {
+            "id": "CLRSEARCH",
+            "name": "Clear Search",
+            "native": "false"
+          },
+          {
+            "id": "DETAIL",
+            "name": "Detail Level",
+            "native": "false",
+            "parameters": [
+              {
+                "id": "",
+                "name": "Detail Level",
+                "editor": "vdetail",
+                "optional": false
+              }
+            ]
+          },
+          {
+            "id": "NEXT",
+            "name": "Next Page",
+            "native": "false"
+          },
+          {
+            "id": "PREV",
+            "name": "Previous Page",
+            "native": "false"
+          },
+          {
+            "id": "REFRESH",
+            "name": "Reload From eisy",
+            "native": "false"
+          },
+          {
+            "id": "EXPORT",
+            "name": "Export To File",
+            "native": "false"
+          }
+        ]
+      },
+      "links": {
+        "ctl": [],
+        "rsp": []
+      }
+    }
+  ],
+  "linkdefs": []
+}
