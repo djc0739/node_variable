@@ -20,6 +20,11 @@ from types import SimpleNamespace
 
 import udi_interface
 
+try:
+    from version import ud_plugin_version as PLUGIN_VERSION
+except Exception:              # not run from the plugin folder (for example in a test)
+    PLUGIN_VERSION = 'unknown'
+
 LOGGER = udi_interface.LOGGER
 
 PAGE_VARS = 10                 # variables per page; each uses two property lines (item + variable)
@@ -45,6 +50,12 @@ TRIGGER_SEC = 'Triggering node forms'
 NOTE_PAUSE_S = 1               # between setting a note to 0 and to 1 (the core needs a value change)
 ECHO_KEEP = 8                  # most values remembered as written by the plugin itself
 ECHO_TTL_S = 5                 # a remembered value only counts as an echo for this long
+PROFILE_FAIL_LIMIT = 1         # refusals in a row before runtime profile updates stop (Reload From eisy retries)
+NOTHING_EXPORTED = 'Nothing exported yet'
+PROFILE_OFF_MSG = ('The eisy refused a profile update: %s. Node Variable has stopped sending them, so the '
+                   'Node dropdown lists only the fixed choices and some display text may be out of date. '
+                   'Type a node address or name in the find box on the Configuration page to choose a '
+                   'node. Reload From eisy tries again.')
 
 # The two note lines at the top of the node page. profile.json holds the same text (a test checks
 # it); they are also written onto the node as display text, because eisy-ui kept showing the
@@ -569,6 +580,11 @@ def _ensure(ctl):
         ctl._flip = 1
         ctl._retries = 0
         ctl._notes_done = False
+        ctl._profile_fails = 0
+        ctl._profile_off = False
+        ctl._profile_note = False
+        ctl._pushed = {}
+        ctl._row_prev = None
         ctl._params = None
         ctl._echo = {'find': [], 'search': []}
         ctl._param_find = ''
@@ -659,25 +675,67 @@ def conn_failed(ctl, ex):
     return msg
 
 
+def profile_error_text(resp):
+    '''PG3's own words for a refused profile update, followed by its whole reply (without the
+    request id). Earlier versions kept only the word True and lost the message.'''
+    msg = str(resp.get('message') or '').strip() or 'no message given'
+    rest = {k: v for k, v in resp.items() if k != 'requestId'}
+    return '%s (PG3 reply: %s)' % (msg, rest)
+
+
 def push_editors(ctl, editors):
-    '''Replace display editors (add/replace by id) so the node page shows the new text.'''
-    upd = getattr(ctl.poly, 'updateJsonProfile', None)
+    '''Replace display editors (add/replace by id) so the node page shows the new text. True when
+    the eisy took them. After PROFILE_FAIL_LIMIT refusals in a row it stops sending (Reload From
+    eisy tries again), so a system that refuses runtime profile updates is not asked over and over.'''
+    if getattr(ctl, '_profile_off', False):
+        return False
+    upd = getattr(getattr(ctl, 'poly', None), 'updateJsonProfile', None)
     if upd is None:
         return False
+    ids = ', '.join(str(e.get('id')) for e in editors[:4]) + (', ...' if len(editors) > 4 else '')
     try:
         resp = upd({'editors': editors}, {'waitResponse': True})
         if isinstance(resp, dict) and resp.get('error'):
-            raise RuntimeError(str(resp['error']))
-        return True
+            raise RuntimeError(profile_error_text(resp))
     except Exception as ex:
-        LOGGER.warning('Could not update display text through the profile: %s', ex)
+        fails = getattr(ctl, '_profile_fails', 0) + 1
+        ctl._profile_fails = fails
+        LOGGER.warning('Profile update refused (%d editors: %s): %s', len(editors), ids, ex)
+        if fails >= PROFILE_FAIL_LIMIT:
+            ctl._profile_off = True
+            ctl._profile_note = True
+            LOGGER.error('Stopped sending profile updates after %d refusal(s). Last answer: %s', fails, ex)
+            _notice(ctl, 'profile', PROFILE_OFF_MSG % ex)
         return False
+    ctl._profile_fails = 0
+    if getattr(ctl, '_profile_note', False):
+        ctl._profile_note = False
+        _notice(ctl, 'profile', '')
+    return True
+
+
+def push_changed(ctl, editors):
+    '''push_editors, but only for editors that are new or whose text changed since the last one the
+    eisy took. A refused push is not remembered as sent.'''
+    sent = getattr(ctl, '_pushed', None)
+    if sent is None:
+        sent = ctl._pushed = {}
+    todo = [e for e in editors if sent.get(e['id']) != e]
+    if not todo:
+        return True
+    if push_editors(ctl, todo):
+        for e in todo:
+            sent[e['id']] = e
+        return True
+    return False
 
 
 def refresh_choices(ctl, data, rows):
-    '''Rebuild the Node and Search dropdown entries from live data; push them only if changed.'''
+    '''Rebuild the Node and Search dropdown entries from live data; push them only if changed. The
+    entry list a pick is read against stays the one the page really shows if the push is refused.'''
     nc = node_choices(data)
     sc = search_choices(rows)
+    old = (ctl._node_choices, ctl._search_choices)
     editors = []
     if nc != ctl._node_choices:
         ctl._node_choices = nc
@@ -685,8 +743,8 @@ def refresh_choices(ctl, data, rows):
     if sc != ctl._search_choices:
         ctl._search_choices = sc
         editors.append(choice_editor('vsearch', sc))
-    if editors:
-        push_editors(ctl, editors)
+    if editors and not push_editors(ctl, editors):
+        ctl._node_choices, ctl._search_choices = old
 
 
 def _flip(ctl):
@@ -694,11 +752,12 @@ def _flip(ctl):
     return ctl._flip
 
 
-def show_status(ctl, driver, editor_id, text):
+def show_status(ctl, driver, editor_id, text, push=True):
     node = ctl._viewer
     if node is None:
         return
-    push_editors(ctl, [names_editor(editor_id, text)])
+    if push:
+        push_changed(ctl, [names_editor(editor_id, text)])
     node.setDriver(driver, _flip(ctl), report=True, force=True, text=_show(text) or '-')
 
 
@@ -733,10 +792,20 @@ def render(ctl):
     editors = [names_editor(ROW_EDITORS[i], t) for i, t in enumerate(texts)]
     editors += [names_editor('VRESULT', v.summary), names_editor('VSRCH', search_txt),
                 names_editor('VPAGE', page_txt)]
-    push_editors(ctl, editors)
+    push_changed(ctl, editors)
     flip = _flip(ctl)
+    # A blank line keeps whatever text the core already has when its value stays 0, so a line that
+    # is blank now (and was not blank before, or has not been written since the plugin started)
+    # first goes to a non-zero value and then back to 0, the same way the notes are refreshed.
+    prev = getattr(ctl, '_row_prev', None)
+    stale = [i for i, t in enumerate(texts) if not t and (prev is None or prev[i])]
+    if stale:
+        for i in stale:
+            node.setDriver(ROW_IDS[i], flip, report=True, force=True, text='-')
+        time.sleep(NOTE_PAUSE_S)
     for i, t in enumerate(texts):
         node.setDriver(ROW_IDS[i], flip if t else 0, report=True, force=True, text=t or '-')
+    ctl._row_prev = list(texts)
     node.setDriver('SELECTION', flip, report=True, force=True, text=_show(v.summary))
     node.setDriver('SEARCH', flip, report=True, force=True, text=_show(search_txt))
     node.setDriver('PAGE_OF', flip, report=True, force=True, text=page_txt)
@@ -820,6 +889,10 @@ def do_page(ctl, step):
 
 def do_refresh(ctl):
     ctl._notes_done = False
+    ctl._profile_off = False       # Reload From eisy lets profile updates try again
+    ctl._profile_fails = 0
+    ctl._pushed = {}
+    ctl._row_prev = None
     recompute(ctl, True)
 
 
@@ -865,7 +938,26 @@ def on_files_changed(ctl, changes):
         LOGGER.warning('Could not read the files change list')
 
 
+def export_exists(ctl):
+    try:
+        return os.path.isfile(os.path.join(_out_dir(ctl), EXPORT_NAME))
+    except OSError:
+        return False
+
+
+def init_export_line(ctl, push=True):
+    '''The Last Export line keeps whatever an earlier run, or an earlier plugin in the same slot,
+    left on the node. When there is no export file, say so. push=False sets the line without any
+    profile update.'''
+    if ctl._viewer is not None and not export_exists(ctl):
+        show_status(ctl, 'LAST_EXPORT', 'VFILE', NOTHING_EXPORTED, push=push)
+
+
 def startup_load(ctl):
+    try:
+        init_export_line(ctl)
+    except Exception:
+        LOGGER.exception('Could not set the Last Export line')
     st = _load_state(ctl)
     v = ctl._view
     v.text = st.get('find') or ctl._param_find
@@ -890,6 +982,10 @@ def _login_timeout(ctl):
     if ctl._isy is None and not getattr(ctl, '_stopping', False):
         set_conn(ctl, CONN_LOGIN, 'No eisy login information received - turn on Allow API Access '
                                   'for this plugin and restart it.')
+        try:
+            init_export_line(ctl, push=False)      # no profile update when the plugin has no API access
+        except Exception:
+            LOGGER.exception('Could not set the Last Export line')
 
 
 def on_params(ctl, params):
@@ -934,7 +1030,7 @@ def start(ctl):
     t = threading.Timer(25, _login_timeout, [ctl])
     t.daemon = True
     t.start()
-    LOGGER.info('Node Variable started')
+    LOGGER.info('Node Variable %s started', PLUGIN_VERSION)
 
 
 def stop(ctl):

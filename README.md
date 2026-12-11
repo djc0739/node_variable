@@ -1,6 +1,6 @@
 # Node Variable
 
-Version 0.3.6. Lists the notification substitution variables for the nodes on your eisy so each one can be copied into a notification, like the old PG3x Nodes tab did.
+Version 0.3.7. Lists the notification substitution variables for the nodes on your eisy so each one can be copied into a notification, like the old PG3x Nodes tab did.
 
 ## Use
 
@@ -10,7 +10,7 @@ Version 0.3.6. Lists the notification substitution variables for the nodes on yo
 4. Copy the variable you want from its *Variable* line and paste it into your notification (see **Copying variables** below).
 5. **Search** is a dropdown too. It keeps only the variables you pick: names, addresses, raw values, or any property name in the current list. **Clear Search** shows the whole list again. Raw values are only listed when Detail Level is set to Plus raw values.
 6. **Detail Level** has two choices. **Basic** lists the name, the address and each property of the node. **Plus raw values** lists the same variables and also, for each property, a second variable ending in `.raw` that gives the raw value instead of the formatted one.
-7. **Export To File** writes the whole list to `notify_vars.txt` in the plugin's `files` folder (overwritten each time). The **Last Export** line shows the time of the export. The file ends with a *Triggering node forms* section: the same names and properties with a number sign in place of the node address (`${sys.node.#.name}`), which means the node that ran the program. It has one line per distinct name or property, because these forms do not depend on the address. They are only in the file, not on the node page.
+7. **Export To File** writes the whole list to `notify_vars.txt` in the plugin's `files` folder (overwritten each time). The **Last Export** line shows the time of the export, or "Nothing exported yet" when there is no export file. The file ends with a *Triggering node forms* section: the same names and properties with a number sign in place of the node address (`${sys.node.#.name}`), which means the node that ran the program. It has one line per distinct name or property, because these forms do not depend on the address. They are only in the file, not on the node page.
 8. To download the exported file, open the plugin's **Files** tab, right-click `notify_vars.txt` and choose **Download**. The Files tab has no download button. It shows when **Allow File Manager** is on for the plugin (eisy-ui 1.4.13 and later).
 9. Optional text input: the Configuration page has `find` (a node, `n001_*`, `system`, `variables`, `all`) and `search` (any text). They always show what the viewer currently shows, and changing or clearing one and saving applies it to the viewer.
 
@@ -36,11 +36,18 @@ Syntax is from the Universal Devices wiki page "EMail and Networking Substitutio
 
 - eisy-ui shows a text-entry command parameter as a 0-255 number picker, so Node, Search and Detail Level are dropdowns whose entries are rebuilt from the live eisy; free text goes through the Configuration page.
 - The eisy core puts a backslash in front of a number sign or equals sign in text it stores. That is why the number sign forms are in the export file only (written directly, so exact), and why the note line spells out "the number sign". Quotes and ampersands are removed from the page text, and equals signs are shown as a dash.
-- The two note lines are written onto the node each time the plugin starts or reloads (first set to 0, then to 1 with the text), because the core keeps old display text when the value does not change.
+- The two note lines are written onto the node each time the plugin starts or reloads (first set to 0, then to 1 with the text), because the core keeps old display text when the value does not change. Blank lines are refreshed the same way, so old text does not stay behind.
 - The Files tab needs **Allow File Manager** (`fileManager`) in the plugin's registration. The plugin only logs changes made to files in that folder; it never alters your files.
 - Variable values and the list of properties each node type supports are read from the eisy. If either read fails, the problem is logged and the list is built from what is available, so it may be shorter than expected.
 - Variables not documented on the wiki (for example alert variables) are not listed.
 - Names longer than 200 characters are shortened on the page (not in the file).
+- The plugin updates its dropdown lists and display text through profile updates. If the eisy refuses one, the plugin logs the eisy's own answer, shows a notice, and stops sending them (see Troubleshooting). It sends only the entries whose text changed.
+
+## Troubleshooting
+
+- **The Variable Viewer page says "Profiles loaded but nodedefs missing".** That message comes from eisy-ui: it found no node definition for the viewer in the profiles the eisy holds. This plugin sends its profile when it starts. Look in the plugin log for `Profile update refused`, which quotes the eisy's own answer, and for any error near the first start. Do not keep pressing **Re-create profiles**: it rebuilds the profiles of every plugin, and one user reported it ending in Internal server error. Reboot the eisy and restart the plugin first. If it still fails, uninstall the plugin, reboot, install it again, and send the log lines from the first start to the author.
+- **A notice says the eisy refused a profile update.** The plugin stops sending profile updates after the first refusal. The Node dropdown then lists only None, System variables, User variables and Everything, and some display text may be out of date. Type a node address or name in the **find** box on the Configuration page to choose a node. **Reload From eisy** tries profile updates again.
+- **Debug logs contain your eisy login.** At the Debug log level the platform's own log lines (not this plugin's) include the eisy login information it hands to the plugin: a user name and a long token. Before you post or send a Debug log, replace the `isy_username` and `isy_password` values with xxx. If one was shared by mistake, treat it as exposed.
 
 ## Tests
 
