@@ -1,6 +1,6 @@
 # Node Variable
 
-Version 0.3.7. Lists the notification substitution variables for the nodes on your eisy so each one can be copied into a notification, like the old PG3x Nodes tab did.
+Version 0.3.8. Lists the notification substitution variables for the nodes on your eisy so each one can be copied into a notification, like the old PG3x Nodes tab did.
 
 ## Use
 
@@ -35,18 +35,20 @@ Syntax is from the Universal Devices wiki page "EMail and Networking Substitutio
 ## Known limits
 
 - eisy-ui shows a text-entry command parameter as a 0-255 number picker, so Node, Search and Detail Level are dropdowns whose entries are rebuilt from the live eisy; free text goes through the Configuration page.
+- The Node dropdown lists at most 1,500 entries: the four fixed choices, one `All nnn nodes` line per plugin, then the nodes in alphabetical order. On a larger installation the viewer's Selection line says how many nodes the dropdown lists when nothing is selected; type a node address or name in the **find** box on the Configuration page to reach the rest.
 - The eisy core puts a backslash in front of a number sign or equals sign in text it stores. That is why the number sign forms are in the export file only (written directly, so exact), and why the note line spells out "the number sign". Quotes and ampersands are removed from the page text, and equals signs are shown as a dash.
 - The two note lines are written onto the node each time the plugin starts or reloads (first set to 0, then to 1 with the text), because the core keeps old display text when the value does not change. Blank lines are refreshed the same way, so old text does not stay behind.
 - The Files tab needs **Allow File Manager** (`fileManager`) in the plugin's registration. The plugin only logs changes made to files in that folder; it never alters your files.
 - Variable values and the list of properties each node type supports are read from the eisy. If either read fails, the problem is logged and the list is built from what is available, so it may be shorter than expected.
 - Variables not documented on the wiki (for example alert variables) are not listed.
 - Names longer than 200 characters are shortened on the page (not in the file).
-- The plugin updates its dropdown lists and display text through profile updates. If the eisy refuses one, the plugin logs the eisy's own answer, shows a notice, and stops sending them (see Troubleshooting). It sends only the entries whose text changed.
+- The plugin updates its dropdown lists and display text through profile updates. If the eisy refuses one, the plugin sends its own profile again once and retries; if that fails too it logs the eisy's own answer, shows a notice, and stops sending them (see Troubleshooting). It sends only the entries whose text changed.
 
 ## Troubleshooting
 
-- **The Variable Viewer page says "Profiles loaded but nodedefs missing".** That message comes from eisy-ui: it found no node definition for the viewer in the profiles the eisy holds. This plugin sends its profile when it starts. Look in the plugin log for `Profile update refused`, which quotes the eisy's own answer, and for any error near the first start. Do not keep pressing **Re-create profiles**: it rebuilds the profiles of every plugin, and one user reported it ending in Internal server error. Reboot the eisy and restart the plugin first. If it still fails, uninstall the plugin, reboot, install it again, and send the log lines from the first start to the author.
-- **A notice says the eisy refused a profile update.** The plugin stops sending profile updates after the first refusal. The Node dropdown then lists only None, System variables, User variables and Everything, and some display text may be out of date. Type a node address or name in the **find** box on the Configuration page to choose a node. **Reload From eisy** tries profile updates again.
+- **The Variable Viewer page says "Profiles loaded but nodedefs missing".** That message comes from eisy-ui: it found no node definition for the viewer in the profiles the eisy holds. This plugin sends its profile when it starts. Look in the plugin log for `Profile update refused`, which quotes the eisy's own answer, and for any error near the first start. Do not keep pressing **Re-create profiles**: it rebuilds the profiles of every plugin, and one user reported it ending in Internal server error. Restart the plugin first (updating or reinstalling alone does not clear a stuck state; a restart does). If it still fails, reboot the eisy and restart the plugin again. If it still fails, uninstall the plugin, reboot, install it again, and send the log lines from the first start to the author.
+- **A notice says the eisy refused a profile update.** The plugin has already tried once to clear the problem by sending its own profile again. It now stops sending profile updates. The Node dropdown then lists only None, System variables, User variables and Everything, and some display text may be out of date. Type a node address or name in the **find** box on the Configuration page to choose a node. **Reload From eisy** tries profile updates again.
+- **Versions before 0.3.8 on a large installation.** The Node dropdown was written in a form the eisy refuses when it has about 280 entries or more, which left the viewer page without its definition. Version 0.3.8 writes it as a range instead. Restart the plugin after updating.
 - **Debug logs contain your eisy login.** At the Debug log level the platform's own log lines (not this plugin's) include the eisy login information it hands to the plugin: a user name and a long token. Before you post or send a Debug log, replace the `isy_username` and `isy_password` values with xxx. If one was shared by mistake, treat it as exposed.
 
 ## Tests

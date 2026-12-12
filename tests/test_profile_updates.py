@@ -41,8 +41,9 @@ def test_a_refusal_is_reported_in_full_and_stops_further_updates():
     assert ctl._profile_off is True
     note = ctl.poly.Notices['profile']
     assert 'Request failed with status code 404' in note and 'find box' in note
+    assert len(calls) == 2 and 'nodedefs' in calls[1]     # the refused update, then one heal attempt
     assert vv.push_editors(ctl, [{'id': 'B'}]) is False
-    assert len(calls) == 1                      # no second request
+    assert len(calls) == 2                                # no further request
 
 
 def test_an_exception_counts_as_a_refusal_too():

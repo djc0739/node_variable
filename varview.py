@@ -35,7 +35,8 @@ RETRIES = 3
 MAX_ROWS = 20000
 TEXT_MAX = 200                 # longest text put on a node page line
 LABEL_MAX = 80                 # longest dropdown entry
-MAX_CHOICES = 400              # most entries in the Node dropdown
+MAX_CHOICES = 1500             # most entries in the Node dropdown (the range form of the subset has no length limit)
+SUBSET_LIST_MAX = 200          # a subset written as a comma list longer than this is written as a range, 0-N
 MAX_TERMS = 60                 # most property names offered in the Search dropdown
 EXPORT_NAME = 'notify_vars.txt'
 FILES_DIRNAME = 'files'        # the File Manager folder (eisy-ui 1.4.13+); not data/
@@ -56,6 +57,7 @@ PROFILE_OFF_MSG = ('The eisy refused a profile update: %s. Node Variable has sto
                    'Node dropdown lists only the fixed choices and some display text may be out of date. '
                    'Type a node address or name in the find box on the Configuration page to choose a '
                    'node. Reload From eisy tries again.')
+_STARTUP = None                # the startup profile document (profile.json), read once and kept
 
 # The two note lines at the top of the node page. profile.json holds the same text (a test checks
 # it); they are also written onto the node as display text, because eisy-ui kept showing the
@@ -348,8 +350,8 @@ def no_match_note(search, level):
 
 
 # ---------------------------------------------------------------- dropdown choices
-def node_choices(data):
-    '''[(label, text)] for the Node dropdown; a pick's index in this list is the command value.'''
+def _all_node_choices(data):
+    '''Every entry the Node dropdown would list before the cap: [(label, text)].'''
     out = list(NODE_FIXED)
     groups = Counter()
     for a in data.nodes:
@@ -360,7 +362,23 @@ def node_choices(data):
         out.append(('All %s nodes (%d)' % (g, groups[g]), g + '_*'))
     for a in sorted(data.nodes, key=lambda x: (data.nodes[x]['name'].lower(), _natkey(x))):
         out.append(('%s (%s)' % (data.nodes[a]['name'], a), a))
-    return out[:MAX_CHOICES]
+    return out
+
+
+def node_choices(data):
+    '''[(label, text)] for the Node dropdown; a pick's index in this list is the command value.'''
+    return _all_node_choices(data)[:MAX_CHOICES]
+
+
+def cap_note(data):
+    '''Said on the Selection line (nothing selected) when the dropdown could not list every node.'''
+    total = len(_all_node_choices(data))
+    if total <= MAX_CHOICES:
+        return ''
+    n = len(data.nodes)
+    listed = max(0, n - (total - MAX_CHOICES))
+    return (' - the Node dropdown lists %d of %d nodes; type a name in find (Configuration page) for '
+            'the rest' % (listed, n))
 
 
 def search_choices(rows):
@@ -417,9 +435,21 @@ def _label(s):
     return _clip(_safe(s).replace('#', ''), LABEL_MAX)
 
 
+def subset_text(n):
+    '''The subset text for an editor with entries 0..n-1. A short list is written out (0,1,2,3);
+    a longer one as a range (0-399). The eisy refuses a runtime editor update whose subset text is
+    longer than about 1,010 characters (HTTP 404, and then every later update on that slot), and
+    0,1,2,...,N-1 reaches that at about 281 entries. A range has no such limit (5,000 entries were
+    accepted in a test), and eisy-ui expands it again when it draws the dropdown.'''
+    if n <= 1:
+        return '0'
+    listed = ','.join(str(i) for i in range(n))
+    return listed if len(listed) <= SUBSET_LIST_MAX else '0-%d' % (n - 1)
+
+
 def choice_editor(editor_id, choices):
     names = {str(i): _label(c[0]) for i, c in enumerate(choices)}
-    return {'id': editor_id, 'ranges': [{'uom': '25', 'subset': ','.join(names), 'names': names}]}
+    return {'id': editor_id, 'ranges': [{'uom': '25', 'subset': subset_text(len(choices)), 'names': names}]}
 
 
 def page_texts(rows, page):
@@ -583,6 +613,7 @@ def _ensure(ctl):
         ctl._profile_fails = 0
         ctl._profile_off = False
         ctl._profile_note = False
+        ctl._healed = False
         ctl._pushed = {}
         ctl._row_prev = None
         ctl._params = None
@@ -683,9 +714,64 @@ def profile_error_text(resp):
     return '%s (PG3 reply: %s)' % (msg, rest)
 
 
+def startup_profile():
+    '''The profile document sent at startup (profile.json), read once and kept in memory. None if
+    it cannot be read.'''
+    global _STARTUP
+    if _STARTUP is None:
+        try:
+            path = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'profile.json')
+            with open(path, encoding='utf-8') as fh:
+                _STARTUP = json.load(fh)
+        except Exception as ex:
+            LOGGER.warning('Could not read profile.json: %s', ex)
+            return None
+    return _STARTUP
+
+
+def _send_profile(upd, doc):
+    '''One profile update; raises when the platform answers with an error.'''
+    resp = upd(doc, {'waitResponse': True})
+    if isinstance(resp, dict) and resp.get('error'):
+        raise RuntimeError(profile_error_text(resp))
+    return resp
+
+
+def _heal_and_retry(ctl, upd, editors, first):
+    '''After a refused update: send the startup profile again once (in tests the eisy refused every
+    further update on the slot until that was done), then retry the refused editors once. The
+    startup profile puts the fixed dropdown lists back, so the live Node / Search lists go out with
+    the retry. -> (True, None) or (False, the error to report).'''
+    doc = startup_profile()
+    if not doc:
+        return False, first
+    LOGGER.warning('Sending the startup profile again once, then retrying the refused update')
+    try:
+        _send_profile(upd, doc)
+    except Exception as ex:
+        LOGGER.warning('Sending the startup profile again was refused too: %s', ex)
+        return False, first
+    ctl._pushed = {}
+    ctl._healed = True
+    have = {e.get('id') for e in editors}
+    extra = []
+    for eid, cur, fixed in (('vnode', getattr(ctl, '_node_choices', None), NODE_FIXED),
+                            ('vsearch', getattr(ctl, '_search_choices', None), SEARCH_FIXED)):
+        if cur and eid not in have and cur != fixed:
+            extra.append(choice_editor(eid, cur))
+    try:
+        _send_profile(upd, {'editors': list(editors) + extra})
+    except Exception as ex:
+        LOGGER.warning('The update was refused again after the startup profile was sent again: %s', ex)
+        return False, ex
+    LOGGER.info('The update was accepted after the startup profile was sent again')
+    return True, None
+
+
 def push_editors(ctl, editors):
     '''Replace display editors (add/replace by id) so the node page shows the new text. True when
-    the eisy took them. After PROFILE_FAIL_LIMIT refusals in a row it stops sending (Reload From
+    the eisy took them. A refusal first triggers one heal-and-retry (see _heal_and_retry). After
+    PROFILE_FAIL_LIMIT refusals in a row that the heal did not fix it stops sending (Reload From
     eisy tries again), so a system that refuses runtime profile updates is not asked over and over.'''
     if getattr(ctl, '_profile_off', False):
         return False
@@ -694,19 +780,19 @@ def push_editors(ctl, editors):
         return False
     ids = ', '.join(str(e.get('id')) for e in editors[:4]) + (', ...' if len(editors) > 4 else '')
     try:
-        resp = upd({'editors': editors}, {'waitResponse': True})
-        if isinstance(resp, dict) and resp.get('error'):
-            raise RuntimeError(profile_error_text(resp))
+        _send_profile(upd, {'editors': editors})
     except Exception as ex:
-        fails = getattr(ctl, '_profile_fails', 0) + 1
-        ctl._profile_fails = fails
         LOGGER.warning('Profile update refused (%d editors: %s): %s', len(editors), ids, ex)
-        if fails >= PROFILE_FAIL_LIMIT:
-            ctl._profile_off = True
-            ctl._profile_note = True
-            LOGGER.error('Stopped sending profile updates after %d refusal(s). Last answer: %s', fails, ex)
-            _notice(ctl, 'profile', PROFILE_OFF_MSG % ex)
-        return False
+        ok, err = _heal_and_retry(ctl, upd, editors, ex)
+        if not ok:
+            fails = getattr(ctl, '_profile_fails', 0) + 1
+            ctl._profile_fails = fails
+            if fails >= PROFILE_FAIL_LIMIT:
+                ctl._profile_off = True
+                ctl._profile_note = True
+                LOGGER.error('Stopped sending profile updates after %d refusal(s). Last answer: %s', fails, err)
+                _notice(ctl, 'profile', PROFILE_OFF_MSG % err)
+            return False
     ctl._profile_fails = 0
     if getattr(ctl, '_profile_note', False):
         ctl._profile_note = False
@@ -716,18 +802,27 @@ def push_editors(ctl, editors):
 
 def push_changed(ctl, editors):
     '''push_editors, but only for editors that are new or whose text changed since the last one the
-    eisy took. A refused push is not remembered as sent.'''
+    eisy took. A refused push is not remembered as sent. If the push needed a heal (the startup
+    profile was sent again), every other editor is sent again too, because that put them back to
+    their startup text.'''
     sent = getattr(ctl, '_pushed', None)
     if sent is None:
         sent = ctl._pushed = {}
     todo = [e for e in editors if sent.get(e['id']) != e]
     if not todo:
         return True
-    if push_editors(ctl, todo):
-        for e in todo:
-            sent[e['id']] = e
-        return True
-    return False
+    if not push_editors(ctl, todo):
+        return False
+    sent = ctl._pushed
+    for e in todo:
+        sent[e['id']] = e
+    if getattr(ctl, '_healed', False):
+        ctl._healed = False
+        rest = [e for e in editors if e not in todo]
+        if rest and push_editors(ctl, rest):
+            for e in rest:
+                ctl._pushed[e['id']] = e
+    return True
 
 
 def refresh_choices(ctl, data, rows):
@@ -842,6 +937,8 @@ def recompute(ctl, force=False, is_retry=False):
         return
     set_conn(ctl, CONN_OK, 'Connected')
     rows, summary, n, addrs = select_rows(data, v.text, v.level)
+    if summary == HELP:
+        summary += cap_note(data)
     trig = trigger_rows(data.nodes, data.profile, addrs)
     refresh_choices(ctl, data, rows)
     shown = filter_rows(rows, v.search)
@@ -891,6 +988,7 @@ def do_refresh(ctl):
     ctl._notes_done = False
     ctl._profile_off = False       # Reload From eisy lets profile updates try again
     ctl._profile_fails = 0
+    ctl._healed = False
     ctl._pushed = {}
     ctl._row_prev = None
     recompute(ctl, True)
