@@ -51,12 +51,21 @@ TRIGGER_SEC = 'Triggering node forms'
 NOTE_PAUSE_S = 1               # between setting a note to 0 and to 1 (the core needs a value change)
 ECHO_KEEP = 8                  # most values remembered as written by the plugin itself
 ECHO_TTL_S = 5                 # a remembered value only counts as an echo for this long
-PROFILE_FAIL_LIMIT = 1         # refusals in a row before runtime profile updates stop (Reload From eisy retries)
+PROFILE_FAIL_LIMIT = 1         # refusals in a row (after the quiet period) before the notice is shown
+STARTUP_WINDOW_S = 600         # after the plugin starts, a read or profile update the eisy will not take is retried quietly this long
+RETRY_STEPS_S = (10, 20, 40)   # waits before the first retries, then RETRY_LATER_S
+RETRY_LATER_S = 60
+SLOW_RETRY_S = 300             # once the quiet period is over, keep trying this often
+NODE_REFRESH_S = 1800          # the long poll re-reads the node list when the last read is older than this
+LOGIN_WAIT_S = 25              # how long to wait for the eisy login information before looking at the saved marker
+LOGIN_SEEN_KEY = 'login_seen'  # persist/state.json: a read of the eisy has worked at least once
+WAITING_TEXT = 'Waiting for eisy to finish starting - trying again'
+WAITING_SUMMARY = 'Waiting for eisy to finish starting - trying again shortly'
 NOTHING_EXPORTED = 'Nothing exported yet'
-PROFILE_OFF_MSG = ('The eisy refused a profile update: %s. Node Variable has stopped sending them, so the '
-                   'Node dropdown lists only the fixed choices and some display text may be out of date. '
-                   'Type a node address or name in the find box on the Configuration page to choose a '
-                   'node. Reload From eisy tries again.')
+PROFILE_OFF_MSG = ('The eisy refused a profile update: %s. Node Variable will try again every '
+                   + str(SLOW_RETRY_S // 60) + ' minutes. Until it works the Node dropdown lists only the fixed '
+                   'choices and some display text may be out of date. Type a node address or name in the '
+                   'find box on the Configuration page to choose a node. Reload From eisy tries again now.')
 _STARTUP = None                # the startup profile document (profile.json), read once and kept
 
 # The two note lines at the top of the node page. profile.json holds the same text (a test checks
@@ -613,6 +622,14 @@ def _ensure(ctl):
         ctl._profile_fails = 0
         ctl._profile_off = False
         ctl._profile_note = False
+        ctl._profile_wait = False      # a profile update was refused during the quiet period; waiting for a retry
+        ctl._read_wait = False         # the eisy could not be read; waiting for a retry
+        ctl._wait_tries = 0
+        ctl._wait_timer = None
+        ctl._t0 = None                 # when the plugin started (start() sets it)
+        ctl._login_seen = False        # a read of the eisy has worked before (start() reads the saved marker)
+        ctl._login_timer = None        # the check at the end of the quiet period, when the login has not arrived
+        ctl._login_missing = False     # the eisy sent its login event without credentials (Allow API Access is off)
         ctl._healed = False
         ctl._pushed = {}
         ctl._row_prev = None
@@ -637,6 +654,69 @@ def _spawn(ctl, fn, *args):
     threading.Thread(target=run, daemon=True).start()
 
 
+# ---------------------------------------------------------------- waiting for the eisy to finish starting
+def in_window(ctl):
+    '''True during the first STARTUP_WINDOW_S seconds after the plugin started. After an eisy
+    restart the eisy can need several minutes to finish starting; in that time it refuses requests
+    or breaks the connection, so a failure now is not reported to the person yet.'''
+    t0 = getattr(ctl, '_t0', None)
+    return t0 is not None and time.time() - t0 < STARTUP_WINDOW_S
+
+
+def retry_delay(tries, quiet):
+    '''Seconds to wait before retry number tries (0 is the first): 10, 20, 40, then every 60 during the
+    quiet period; every SLOW_RETRY_S after it.'''
+    if not quiet:
+        return SLOW_RETRY_S
+    return RETRY_STEPS_S[tries] if tries < len(RETRY_STEPS_S) else RETRY_LATER_S
+
+
+def _needs_retry(ctl):
+    return bool(getattr(ctl, '_read_wait', False) or getattr(ctl, '_profile_wait', False)
+                or getattr(ctl, '_profile_off', False))
+
+
+def _schedule_retry(ctl):
+    '''Arrange one more try (one timer at a time). Does nothing once the plugin is stopping or
+    before it has the eisy login (a missing login is not something waiting fixes).'''
+    if getattr(ctl, '_stopping', False) or getattr(ctl, '_isy', None) is None:
+        return
+    if getattr(ctl, '_wait_timer', None) is not None:
+        return
+    n = getattr(ctl, '_wait_tries', 0)
+    delay = retry_delay(n, in_window(ctl))
+    ctl._wait_tries = n + 1
+    LOGGER.info('Will try the eisy again in %d seconds (try %d)', delay, n + 1)
+    t = threading.Timer(delay, _retry_fire, [ctl])
+    t.daemon = True
+    ctl._wait_timer = t
+    t.start()
+
+
+def _retry_fire(ctl):
+    '''The retry timer went off: if something is still failing, read the eisy again and send every
+    editor again (a heal puts the editors back to their startup text).'''
+    ctl._wait_timer = None
+    if getattr(ctl, '_stopping', False):
+        return
+    if not _needs_retry(ctl):
+        ctl._wait_tries = 0
+        return
+    ctl._profile_wait = False
+    if getattr(ctl, '_profile_off', False):
+        ctl._profile_off = False
+        ctl._profile_fails = 0
+    _spawn(ctl, recompute, ctl, True, True)
+
+
+def _after_cycle(ctl):
+    '''End of a full read + redraw: keep trying if something still failed, else reset the waits.'''
+    if _needs_retry(ctl):
+        _schedule_retry(ctl)
+    else:
+        ctl._wait_tries = 0
+
+
 def _state_path(ctl):
     return os.path.join(ctl.persist_dir, 'state.json')
 
@@ -659,6 +739,17 @@ def _save_state(ctl, **extra):
             json.dump(s, fh)
     except Exception:
         LOGGER.warning('Could not save state')
+
+
+def note_login_ok(ctl):
+    '''A read of the eisy worked, so its login is known to be good. Remember that once in the
+    plugin's own persist folder: after a later restart, if the eisy sends no login information at
+    all, that is waited out quietly (the eisy is probably still starting) instead of being reported
+    as Allow API Access missing. A new install has no marker and is told after LOGIN_WAIT_S seconds.'''
+    if getattr(ctl, '_login_seen', False):
+        return
+    ctl._login_seen = True
+    _save_state(ctl, **{LOGIN_SEEN_KEY: True})
 
 
 def sync_params(ctl):
@@ -689,20 +780,32 @@ def _notice(ctl, key, msg):
         pass
 
 
-def set_conn(ctl, code, msg=''):
+def set_conn(ctl, code, msg='', notice=True):
     node = ctl._viewer
     if node is not None:
         node.setDriver('CONN', code, report=True, force=True, text=_show(msg) if msg else None)
-    _notice(ctl, 'conn', '' if code == CONN_OK else msg)
+    if notice:
+        _notice(ctl, 'conn', '' if code == CONN_OK else msg)
 
 
 def conn_failed(ctl, ex):
+    '''A read of the eisy failed. A login problem is shown at once. Any other failure during the
+    quiet period after the plugin started is only logged (the eisy may still be starting) and
+    tried again; after it the notice is shown and the tries go on, slowly.'''
     msg = str(ex)
     code = CONN_LOGIN if ('HTTP 401' in msg or 'HTTP 403' in msg or 'no eisy login' in msg) else CONN_FAIL
     if code == CONN_LOGIN:
         msg += ' - turn on Allow API Access for this plugin and restart it.'
-    LOGGER.error('eisy read failed: %s', msg)
-    set_conn(ctl, code, msg)
+    ctl._read_wait = (code == CONN_FAIL)
+    if code == CONN_FAIL and in_window(ctl):
+        LOGGER.warning('eisy read failed (%s: %s) - the eisy may still be starting; no notice for the first '
+                       '%d minutes, trying again', type(ex).__name__, msg, STARTUP_WINDOW_S // 60)
+        set_conn(ctl, code, WAITING_TEXT, notice=False)
+    else:
+        LOGGER.error('eisy read failed: %s', msg)
+        set_conn(ctl, code, msg)
+    if code == CONN_FAIL:
+        _schedule_retry(ctl)
     return msg
 
 
@@ -770,10 +873,12 @@ def _heal_and_retry(ctl, upd, editors, first):
 
 def push_editors(ctl, editors):
     '''Replace display editors (add/replace by id) so the node page shows the new text. True when
-    the eisy took them. A refusal first triggers one heal-and-retry (see _heal_and_retry). After
-    PROFILE_FAIL_LIMIT refusals in a row that the heal did not fix it stops sending (Reload From
-    eisy tries again), so a system that refuses runtime profile updates is not asked over and over.'''
-    if getattr(ctl, '_profile_off', False):
+    the eisy took them. A refusal first triggers one heal-and-retry (see _heal_and_retry). If that
+    fails too: during the quiet period after the plugin started it is only logged and tried again
+    later (no notice, and no further requests until then); after it, the plugin stops sending,
+    shows the notice and tries again every SLOW_RETRY_S (Reload From eisy tries at once).'''
+    if (getattr(ctl, '_profile_off', False) or getattr(ctl, '_profile_wait', False)
+            or getattr(ctl, '_read_wait', False)):
         return False
     upd = getattr(getattr(ctl, 'poly', None), 'updateJsonProfile', None)
     if upd is None:
@@ -787,11 +892,19 @@ def push_editors(ctl, editors):
         if not ok:
             fails = getattr(ctl, '_profile_fails', 0) + 1
             ctl._profile_fails = fails
+            if in_window(ctl):
+                ctl._profile_wait = True
+                LOGGER.warning('The eisy has not taken a profile update yet (%s: %s) - it may still be starting; '
+                               'no notice for the first %d minutes, trying again', type(err).__name__, err,
+                               STARTUP_WINDOW_S // 60)
+                _schedule_retry(ctl)
+                return False
             if fails >= PROFILE_FAIL_LIMIT:
                 ctl._profile_off = True
                 ctl._profile_note = True
                 LOGGER.error('Stopped sending profile updates after %d refusal(s). Last answer: %s', fails, err)
                 _notice(ctl, 'profile', PROFILE_OFF_MSG % err)
+                _schedule_retry(ctl)
             return False
     ctl._profile_fails = 0
     if getattr(ctl, '_profile_note', False):
@@ -931,11 +1044,16 @@ def recompute(ctl, force=False, is_retry=False):
         data = load_data(ctl, force)
     except Exception as ex:
         msg = conn_failed(ctl, ex)
-        v.summary = 'Cannot read eisy: ' + msg
+        if getattr(ctl, '_read_wait', False) and in_window(ctl):
+            v.summary = WAITING_SUMMARY
+        else:
+            v.summary = 'Cannot read eisy: ' + msg
         v.rows, v.trig, v.nodes, v.page = [], [], 0, 1
         render(ctl)
         return
+    ctl._read_wait = False
     set_conn(ctl, CONN_OK, 'Connected')
+    note_login_ok(ctl)
     rows, summary, n, addrs = select_rows(data, v.text, v.level)
     if summary == HELP:
         summary += cap_note(data)
@@ -951,6 +1069,47 @@ def recompute(ctl, force=False, is_retry=False):
     sync_params(ctl)
     render(ctl)
     _retry_later(ctl, data, addrs)
+    _after_cycle(ctl)
+
+
+def refresh_node_list(ctl):
+    '''Background re-read of the node list (the long poll). Pushes the Node dropdown only when its
+    entries changed, so a node added since the last read (for example by a newly installed plugin)
+    appears without Reload From eisy. Quiet on failure: the next poll or a retry tries again. The
+    page itself is not redrawn (pick the node again or Reload From eisy for that).'''
+    try:
+        data = load_data(ctl, True)
+    except Exception as ex:
+        LOGGER.warning('Background read of the node list failed (%s: %s)', type(ex).__name__, ex)
+        return
+    nc = node_choices(data)
+    if nc == ctl._node_choices:
+        LOGGER.debug('The node list is unchanged (%d entries)', len(nc))
+        return
+    old = ctl._node_choices
+    ctl._node_choices = nc
+    if not push_editors(ctl, [choice_editor('vnode', nc)]):
+        ctl._node_choices = old
+        return
+    LOGGER.info('The node list changed: the Node dropdown now has %d entries', len(nc))
+    if getattr(ctl, '_healed', False):
+        ctl._healed = False
+        recompute(ctl, False)            # the heal put every other editor back to its startup text
+
+
+def on_long_poll(ctl):
+    '''The platform's long poll: re-read the node list when the last read is older than
+    NODE_REFRESH_S. Does nothing before the first read, while a retry is under way, or while stopping.'''
+    try:
+        if (not getattr(ctl, '_started', False) or getattr(ctl, '_isy', None) is None
+                or getattr(ctl, '_stopping', False) or _needs_retry(ctl)):
+            return
+        d = getattr(ctl, '_data', None)
+        if d is None or time.time() - d.ts < NODE_REFRESH_S:
+            return
+        _spawn(ctl, refresh_node_list, ctl)
+    except Exception:
+        LOGGER.exception('Long poll failed')
 
 
 def do_node(ctl, text):
@@ -987,7 +1146,9 @@ def do_page(ctl, step):
 def do_refresh(ctl):
     ctl._notes_done = False
     ctl._profile_off = False       # Reload From eisy lets profile updates try again
+    ctl._profile_wait = False
     ctl._profile_fails = 0
+    ctl._wait_tries = 0
     ctl._healed = False
     ctl._pushed = {}
     ctl._row_prev = None
@@ -1066,24 +1227,69 @@ def startup_load(ctl):
 
 
 def on_isy_info(ctl, info):
+    '''The platform's login event. When Allow API Access is off the platform still sends it, but
+    without a user name and password (seen in the log of a test copy): that is reported at once, and
+    remembered so the later LOGIN_WAIT_S check does not replace the notice with the waiting text.'''
     _ensure(ctl)
     need = ('isy_ip_address', 'isy_port', 'isy_username', 'isy_password')
     if not isinstance(info, dict) or not all(info.get(k) for k in need):
+        ctl._login_missing = True
         set_conn(ctl, CONN_LOGIN, 'eisy login information is not available - turn on Allow API '
                                   'Access for this plugin and restart it.')
         return
+    ctl._login_missing = False
     ctl._isy = make_isy(info)
     _spawn(ctl, startup_load, ctl)
 
 
+def _login_show(ctl):
+    '''Tell the person the plugin has no eisy login information (unless it has arrived since, or
+    the plugin is stopping).'''
+    if getattr(ctl, '_isy', None) is not None or getattr(ctl, '_stopping', False):
+        return
+    set_conn(ctl, CONN_LOGIN, 'No eisy login information received - turn on Allow API Access '
+                              'for this plugin and restart it.')
+    try:
+        init_export_line(ctl, push=False)      # no profile update when the plugin has no API access
+    except Exception:
+        LOGGER.exception('Could not set the Last Export line')
+
+
 def _login_timeout(ctl):
-    if ctl._isy is None and not getattr(ctl, '_stopping', False):
-        set_conn(ctl, CONN_LOGIN, 'No eisy login information received - turn on Allow API Access '
-                                  'for this plugin and restart it.')
+    '''LOGIN_WAIT_S seconds after the start and still no eisy login information. If the eisy already
+    sent its login event without credentials, the notice for that is on screen: leave it alone.
+    Otherwise, on a new install (no read of the eisy has ever worked) say so at once. If a read has
+    worked before and the plugin is still within the quiet period, the eisy is probably still
+    starting after a restart: show only the waiting text on the Connection line (no notice) and look
+    again when the quiet period ends. A login that arrives meanwhile starts the normal read and
+    replaces the waiting text with Connected.'''
+    if getattr(ctl, '_isy', None) is not None or getattr(ctl, '_stopping', False):
+        return
+    if getattr(ctl, '_login_missing', False):
+        return
+    if getattr(ctl, '_login_seen', False) and in_window(ctl):
+        left = STARTUP_WINDOW_S - (time.time() - ctl._t0)
+        LOGGER.warning('No eisy login information yet, but a read of the eisy has worked before - the eisy may '
+                       'still be starting; no notice until %d seconds from now', int(left))
+        set_conn(ctl, CONN_FAIL, WAITING_TEXT, notice=False)
         try:
-            init_export_line(ctl, push=False)      # no profile update when the plugin has no API access
+            init_export_line(ctl, push=False)
         except Exception:
             LOGGER.exception('Could not set the Last Export line')
+        t = threading.Timer(max(1, left) + 1, _login_final, [ctl])
+        t.daemon = True
+        ctl._login_timer = t
+        t.start()
+        return
+    _login_show(ctl)
+
+
+def _login_final(ctl):
+    '''The quiet period is over: if there is still no eisy login information, say so now.'''
+    ctl._login_timer = None
+    if getattr(ctl, '_isy', None) is None and not getattr(ctl, '_stopping', False):
+        LOGGER.error('No eisy login information after %d minutes', STARTUP_WINDOW_S // 60)
+    _login_show(ctl)
 
 
 def on_params(ctl, params):
@@ -1111,7 +1317,10 @@ def on_params(ctl, params):
 
 def start(ctl):
     _ensure(ctl)
-    if not _load_state(ctl).get('migrated_040'):
+    ctl._t0 = time.time()              # the quiet period (STARTUP_WINDOW_S) counts from here
+    st = _load_state(ctl)
+    ctl._login_seen = bool(st.get(LOGIN_SEEN_KEY))
+    if not st.get('migrated_040'):
         # 0.2.0 saved Node picks as plain numbers (for example 0); start again from the Configuration values.
         _save_state(ctl, migrated_040=True)
     addr = ctl.poly.getValidAddress(VIEW_ADDRESS)
@@ -1125,7 +1334,7 @@ def start(ctl):
     except Exception:
         LOGGER.exception('getIsyInfo request failed')
     ctl._started = True
-    t = threading.Timer(25, _login_timeout, [ctl])
+    t = threading.Timer(LOGIN_WAIT_S, _login_timeout, [ctl])
     t.daemon = True
     t.start()
     LOGGER.info('Node Variable %s started', PLUGIN_VERSION)
@@ -1133,6 +1342,13 @@ def start(ctl):
 
 def stop(ctl):
     ctl._stopping = True
+    for name in ('_wait_timer', '_login_timer'):
+        t = getattr(ctl, name, None)
+        if t is not None:
+            try:
+                t.cancel()
+            except Exception:
+                pass
 
 
 # ---------------------------------------------------------------- node class
